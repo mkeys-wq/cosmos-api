@@ -8,9 +8,6 @@ const app = express();
 
 // ---------- CONFIG ----------
 
-// Aceita frontend em desenvolvimento local e o deploy em Render.
-// Em produção, define FRONTEND_ORIGIN nas variáveis de ambiente
-// para uma URL específica (mais seguro que allow-all).
 const allowedOrigins = [
   'http://localhost:8000',
   'http://127.0.0.1:8000',
@@ -20,22 +17,18 @@ const allowedOrigins = [
 
 app.use(cors({
   origin: (origin, cb) => {
-    // Permite tools como curl/Postman (sem header Origin)
     if (!origin) return cb(null, true);
     if (allowedOrigins.includes(origin)) return cb(null, true);
-    // Permite todos os subdomínios .onrender.com para os deploys de preview
     if (/^https:\/\/[a-z0-9-]+\.onrender\.com$/.test(origin)) return cb(null, true);
     return cb(new Error(`CORS bloqueado: ${origin}`));
-  }
+  },
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'X-Admin-Token']
 }));
 
-app.use(express.json({ limit: '10kb' })); // Testemunhos são pequenos
-
-// Trust proxy — Render está atrás de load balancer, precisamos disto
-// para o rate limiter identificar IPs correctamente.
+app.use(express.json({ limit: '10kb' }));
 app.set('trust proxy', 1);
 
-// Rate limit para prevenir spam: 5 POSTs de testemunho por 10 min por IP
 const testimonialPostLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   max: 5,
@@ -46,7 +39,6 @@ const testimonialPostLimiter = rateLimit({
 
 // ---------- ROUTES ----------
 
-// Health check — Render usa isto para verificar se o serviço está vivo
 app.get('/health', async (req, res) => {
   try {
     const dbTime = await pingDb();
@@ -56,7 +48,6 @@ app.get('/health', async (req, res) => {
   }
 });
 
-// GET /api/testimonials — lista pública, mais recentes primeiro
 app.get('/api/testimonials', async (req, res) => {
   try {
     const result = await pool.query(
@@ -75,11 +66,9 @@ app.get('/api/testimonials', async (req, res) => {
   }
 });
 
-// POST /api/testimonials — submissão pública com rate limit
 app.post('/api/testimonials', testimonialPostLimiter, async (req, res) => {
   const { name, place, story } = req.body || {};
 
-  // Validação
   if (!story || typeof story !== 'string') {
     return res.status(400).json({ error: 'story_required' });
   }
@@ -104,7 +93,40 @@ app.post('/api/testimonials', testimonialPostLimiter, async (req, res) => {
   }
 });
 
-// 404 catch-all
+// ---------- ADMIN ----------
+
+function requireAdmin(req, res, next) {
+  const token = req.get('X-Admin-Token') || req.query.token;
+  const expected = process.env.ADMIN_TOKEN;
+  if (!expected) {
+    console.warn('[ADMIN] ADMIN_TOKEN não configurado');
+    return res.status(500).json({ error: 'admin_not_configured' });
+  }
+  if (!token || token !== expected) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  next();
+}
+
+app.delete('/api/testimonials/:id', requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) return res.status(400).json({ error: 'invalid_id' });
+  try {
+    const result = await pool.query(
+      'DELETE FROM testimonials WHERE id = $1 RETURNING id, name, place, story',
+      [id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'not_found' });
+    }
+    console.log(`[ADMIN] Testemunho #${id} apagado`);
+    res.json({ deleted: result.rows[0] });
+  } catch (err) {
+    console.error('[DELETE testimonial]', err);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
 app.use((req, res) => {
   res.status(404).json({ error: 'not_found', path: req.path });
 });
