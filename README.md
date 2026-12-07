@@ -9,6 +9,12 @@ Backend do almanaque COSMOS. Node.js + Express + PostgreSQL.
 | `GET`  | `/health` | Verifica se serviço + DB estão vivos |
 | `GET`  | `/api/testimonials` | Lista testemunhos, mais recentes primeiro (max 200) |
 | `POST` | `/api/testimonials` | Submete testemunho (rate-limited: 5 por 10 min por IP) |
+| `DELETE` | `/api/testimonials/:id` | Apaga testemunho (admin) |
+| `POST` | `/api/reports` | Comunica erro científico (5 por 10 min por IP; sem dados pessoais) |
+| `GET` | `/api/reports?status=` | Lista relatórios (admin) |
+| `PATCH` | `/api/reports/:id` | Muda estado: novo, em_revisao, corrigido, rejeitado (admin) |
+
+Rotas de admin exigem o cabeçalho `X-Admin-Token` igual a `ADMIN_TOKEN` (recomendado: 24+ caracteres).
 
 ## Estrutura
 

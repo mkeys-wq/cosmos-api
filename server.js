@@ -25,7 +25,7 @@ app.use(cors({
     if (allowedOrigins.includes(origin)) return cb(null, true);
     return cb(null, false); // sem cabeçalhos CORS: o browser bloqueia a resposta
   },
-  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'X-Admin-Token']
 }));
 
@@ -145,6 +145,81 @@ app.delete('/api/testimonials/:id', adminLimiter, requireAdmin, async (req, res)
     res.json({ deleted: result.rows[0] });
   } catch (err) {
     console.error('[DELETE testimonial]', err);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// ---------- RELATÓRIOS DE ERROS CIENTÍFICOS ----------
+
+const reportPostLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 5,
+  message: { error: 'too_many_reports' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+const REPORT_STATUSES = ['novo', 'em_revisao', 'corrigido', 'rejeitado'];
+const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+app.post('/api/reports', reportPostLimiter, async (req, res) => {
+  const b = req.body || {};
+  const ref = str(b.ref, 120);
+  const message = str(b.message, 1500);
+  if (!ref || !/^[a-z0-9:_\/-]+$/i.test(ref)) return res.status(400).json({ error: 'invalid_ref' });
+  if (message.length < 10) return res.status(400).json({ error: 'message_too_short' });
+  let sourceUrl = str(b.source_url, 300) || null;
+  if (sourceUrl) {
+    try {
+      const u = new URL(sourceUrl);
+      if (!['http:', 'https:'].includes(u.protocol)) throw new Error();
+    } catch { return res.status(400).json({ error: 'invalid_source_url' }); }
+  }
+  try {
+    const r = await pool.query(
+      `INSERT INTO error_reports (ref, page, title, message, source_url)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id, status, created_at`,
+      [ref, str(b.page, 80) || null, str(b.title, 200) || null, message, sourceUrl]
+    );
+    res.status(201).json({ report: r.rows[0] });
+  } catch (err) {
+    console.error('[POST reports]', err);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+app.get('/api/reports', adminLimiter, requireAdmin, async (req, res) => {
+  const status = REPORT_STATUSES.includes(req.query.status) ? req.query.status : null;
+  try {
+    const r = await pool.query(
+      `SELECT id, ref, page, title, message, source_url, status, resolution, created_at, updated_at
+       FROM error_reports
+       WHERE ($1::text IS NULL OR status = $1)
+       ORDER BY created_at DESC LIMIT 500`,
+      [status]
+    );
+    res.json({ count: r.rows.length, reports: r.rows });
+  } catch (err) {
+    console.error('[GET reports]', err);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+app.patch('/api/reports/:id', adminLimiter, requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const status = req.body?.status;
+  if (isNaN(id)) return res.status(400).json({ error: 'invalid_id' });
+  if (!REPORT_STATUSES.includes(status)) return res.status(400).json({ error: 'invalid_status' });
+  try {
+    const r = await pool.query(
+      `UPDATE error_reports SET status = $2, resolution = $3, updated_at = NOW()
+       WHERE id = $1 RETURNING id, status, resolution, updated_at`,
+      [id, status, str(req.body?.resolution, 600) || null]
+    );
+    if (!r.rows.length) return res.status(404).json({ error: 'not_found' });
+    res.json({ report: r.rows[0] });
+  } catch (err) {
+    console.error('[PATCH reports]', err);
     res.status(500).json({ error: 'internal_error' });
   }
 });
