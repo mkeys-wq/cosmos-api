@@ -2,25 +2,28 @@ import express from 'express';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import 'dotenv/config';
+import { timingSafeEqual, createHash } from 'node:crypto';
 import { pool, initDb, pingDb } from './db.js';
 
 const app = express();
 
 // ---------- CONFIG ----------
 
+// Origens autorizadas: o site publicado, desenvolvimento local e as indicadas em
+// FRONTEND_ORIGIN (várias separadas por vírgulas, ex.: para um domínio próprio).
 const allowedOrigins = [
+  'https://cosmos-mzht.onrender.com',
   'http://localhost:8000',
   'http://127.0.0.1:8000',
   'http://localhost:3000',
-  process.env.FRONTEND_ORIGIN
+  ...(process.env.FRONTEND_ORIGIN || '').split(',').map(s => s.trim())
 ].filter(Boolean);
 
 app.use(cors({
   origin: (origin, cb) => {
     if (!origin) return cb(null, true);
     if (allowedOrigins.includes(origin)) return cb(null, true);
-    if (/^https:\/\/[a-z0-9-]+\.onrender\.com$/.test(origin)) return cb(null, true);
-    return cb(new Error(`CORS bloqueado: ${origin}`));
+    return cb(null, false); // sem cabeçalhos CORS: o browser bloqueia a resposta
   },
   methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'X-Admin-Token']
@@ -95,20 +98,36 @@ app.post('/api/testimonials', testimonialPostLimiter, async (req, res) => {
 
 // ---------- ADMIN ----------
 
+// Compara em tempo constante (os hashes têm sempre o mesmo comprimento).
+function sameSecret(a, b) {
+  const ha = createHash('sha256').update(String(a)).digest();
+  const hb = createHash('sha256').update(String(b)).digest();
+  return timingSafeEqual(ha, hb);
+}
+
+const adminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { error: 'too_many_requests' },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+// O token só é aceite no cabeçalho X-Admin-Token: na URL ficaria gravado em registos e no histórico.
 function requireAdmin(req, res, next) {
-  const token = req.get('X-Admin-Token') || req.query.token;
+  const token = req.get('X-Admin-Token');
   const expected = process.env.ADMIN_TOKEN;
-  if (!expected) {
-    console.warn('[ADMIN] ADMIN_TOKEN não configurado');
-    return res.status(500).json({ error: 'admin_not_configured' });
+  if (!expected || expected.length < 24) {
+    console.warn('[ADMIN] ADMIN_TOKEN ausente ou curto (mínimo 24 caracteres)');
+    return res.status(503).json({ error: 'admin_not_configured' });
   }
-  if (!token || token !== expected) {
+  if (!token || !sameSecret(token, expected)) {
     return res.status(401).json({ error: 'unauthorized' });
   }
   next();
 }
 
-app.delete('/api/testimonials/:id', requireAdmin, async (req, res) => {
+app.delete('/api/testimonials/:id', adminLimiter, requireAdmin, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (isNaN(id)) return res.status(400).json({ error: 'invalid_id' });
   try {
