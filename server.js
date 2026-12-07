@@ -114,11 +114,14 @@ const adminLimiter = rateLimit({
 });
 
 // O token só é aceite no cabeçalho X-Admin-Token: na URL ficaria gravado em registos e no histórico.
+if (process.env.ADMIN_TOKEN && process.env.ADMIN_TOKEN.length < 24) {
+  console.warn('[ADMIN] ADMIN_TOKEN tem menos de 24 caracteres: substituir por um segredo mais longo (openssl rand -hex 24)');
+}
 function requireAdmin(req, res, next) {
   const token = req.get('X-Admin-Token');
   const expected = process.env.ADMIN_TOKEN;
-  if (!expected || expected.length < 24) {
-    console.warn('[ADMIN] ADMIN_TOKEN ausente ou curto (mínimo 24 caracteres)');
+  if (!expected) {
+    console.warn('[ADMIN] ADMIN_TOKEN não configurado');
     return res.status(503).json({ error: 'admin_not_configured' });
   }
   if (!token || !sameSecret(token, expected)) {
