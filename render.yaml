@@ -23,6 +23,8 @@ services:
           property: connectionString
       - key: FRONTEND_ORIGIN
         sync: false               # Preenches manualmente no dashboard após deploy do frontend
+      - key: ADMIN_TOKEN
+        sync: false               # Preencher no dashboard: segredo com 24+ caracteres (openssl rand -hex 24)
 
 databases:
   - name: cosmos-db
