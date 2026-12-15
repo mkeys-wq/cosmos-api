@@ -234,7 +234,7 @@ const sha = (v) => createHash('sha256').update(String(v)).digest('hex');
 const hasLinkOrEmail = (t) => /(https?:\/\/|www\.|[a-z0-9-]+\.(com|pt|net|org|io|ly|ru|xyz)\b|\S+@\S+\.\S+)/i.test(t);
 const obsPostLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 3, message: { error: 'too_many_observations' }, standardHeaders: true, legacyHeaders: false });
 const obsFlagLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 10, message: { error: 'too_many_flags' }, standardHeaders: true, legacyHeaders: false });
-const PUBLIC_COLS = 'id, object, observed_on, place, equipment, description, name, created_at';
+const PUBLIC_COLS = "id, object, to_char(observed_on, 'YYYY-MM-DD') AS observed_on, place, equipment, description, name, created_at";
 
 app.get('/api/observations', async (req, res) => {
   try {
@@ -296,7 +296,7 @@ app.get('/api/observations/admin', adminLimiter, requireAdmin, async (req, res) 
   const status = OBS_STATUSES.includes(req.query.status) ? req.query.status : null;
   try {
     const r = await pool.query(
-      `SELECT ${PUBLIC_COLS.split(', ').map((c) => 'o.' + c).join(', ')}, o.status,
+      `SELECT o.id, o.object, to_char(o.observed_on, 'YYYY-MM-DD') AS observed_on, o.place, o.equipment, o.description, o.name, o.created_at, o.status,
          COALESCE(json_agg(f.reason) FILTER (WHERE f.id IS NOT NULL), '[]') AS flags
        FROM observations o LEFT JOIN observation_flags f ON f.observation_id = o.id
        WHERE ($1::text IS NULL OR o.status = $1) GROUP BY o.id ORDER BY o.created_at DESC LIMIT 500`, [status]);

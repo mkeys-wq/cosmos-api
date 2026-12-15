@@ -26,6 +26,7 @@ test('observações: publicar, listar e apagar com o código do autor', { skip }
   assert.equal(p.status, 201);
   assert.ok(p.body.edit_code && p.body.edit_code.length === 32);
   assert.equal(p.body.observation.edit_hash, undefined, 'o hash nunca sai da API');
+  assert.equal(p.body.observation.observed_on, '2026-12-10', 'data devolvida como AAAA-MM-DD');
   const l = await call('/api/observations');
   assert.ok(l.body.observations.some((o) => o.id === p.body.observation.id));
   const wrong = await call(`/api/observations/${p.body.observation.id}/own`, { method: 'DELETE', headers: { 'X-Edit-Code': 'x'.repeat(32) } });
