@@ -77,3 +77,17 @@ Para adicionar novos endpoints:
 2. Se precisares de nova tabela, edita `migrations/init.sql`
    (é seguro adicionar `CREATE TABLE IF NOT EXISTS` — corre em cada boot)
 3. Commit + push — Render faz deploy automaticamente
+
+## Registos de observação (comunidade)
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| GET | `/api/observations` | Registos publicados (máx. 300) |
+| POST | `/api/observations` | Publica um registo: `object`, `observed_on` (AAAA-MM-DD), `place` (cidade ou região), `equipment` (`olho_nu`, `binoculos`, `telescopio`, `camara`), `description`, `name` (opcional), `consent: true`. Devolve `edit_code` só ao autor. Máx. 3 por IP a cada 10 min; sem ligações nem emails no texto. |
+| DELETE | `/api/observations/:id/own` | O autor apaga o seu registo (cabeçalho `X-Edit-Code`) |
+| POST | `/api/observations/:id/flag` | Denúncia (`reason`: `dados_pessoais`, `ofensivo`, `spam`, `falso`, `outro`); duas denúncias de origens diferentes escondem o registo |
+| GET | `/api/observations/admin?status=` | Administração (cabeçalho `X-Admin-Token`) |
+| PATCH | `/api/observations/:id` | Administração: `status` `publicado`, `oculto` ou `rejeitado` |
+| DELETE | `/api/observations/:id` | Administração: apagar |
+
+Testes: `TEST_DATABASE_URL=postgres://… npm test` (usa uma base de dados Postgres real).
